@@ -75,6 +75,12 @@ namespace BrowserLib
 		/// </summary>
 		[OperationContract]
 		void SetDummyVideoPersisted(bool enabled);
+
+		/// <summary>
+		/// 任務データおよび任務進捗を初期化する（FormQuest の初期化と同等）。
+		/// </summary>
+		[OperationContract]
+		void ResetQuestProgress();
 	}
 
 	/// <summary>

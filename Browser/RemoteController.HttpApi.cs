@@ -203,6 +203,10 @@ namespace Browser
 						else
 							_parent.StopDummyVideo();
 					}
+					else if (action == "reset_quest")
+					{
+						_parent.ResetQuestProgress();
+					}
 					// プライバシーフィルターのカラーモードを設定（0=なし, 1=グレースケール, 4=低コントラスト）
 					// 差分WebP方式に伴い、フィルターはRemoteControllerクライアント側でCSS適用するため
 					//                  サーバー側ではNOP（何もしない）に変更。本家ブラウザ側には影響を与えない。

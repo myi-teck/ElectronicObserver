@@ -2676,6 +2676,13 @@ html,body {{ margin:0; padding:0; width:100%; height:100%; background:#000; colo
 		// からのみ行うため追加のロックは不要。同期 WCF 呼び出しはプール上（EOBrowser UI を止めない）。
 		private Task _dummyPersistChain = Task.CompletedTask;
 
+		public void ResetQuestProgress()
+		{
+			if (BrowserHost == null || BrowserHost.Closed || BrowserHost.Proxy == null)
+				return;
+			BrowserHost.AsyncRemoteRun(() => BrowserHost.Proxy.ResetQuestProgress());
+		}
+
 		private void PersistDummyVideo(bool on)
 		{
 			_dummyPersistChain = _dummyPersistChain.ContinueWith(_ =>

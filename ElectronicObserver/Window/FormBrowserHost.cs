@@ -68,6 +68,14 @@ namespace ElectronicObserver.Window
 		/// </summary>
 		private int _hudDataChanged = 1;
 
+		private readonly FormMain _parent;
+
+		// _hudTimer(2秒周期) 5回ごとに動的情報（遠征・入渠残り時間等）を再同期する
+		private const int HudPeriodicRefreshTicks = 5;
+		private int _hudPeriodicTickCount = 0;
+		private bool _hudEventsSubscribed = false;
+		private bool _logAddedSubscribed = false;
+
 
 		/// <summary>
 		/// 再接続を抑制するための最終再接続試行時刻
@@ -156,6 +164,7 @@ namespace ElectronicObserver.Window
 
 		public FormBrowserHost(FormMain parent)
 		{
+			_parent = parent;
 			InitializeComponent();
 
 			Icon = ResourceManager.ImageToIcon(ResourceManager.Instance.Icons.Images[(int)ResourceManager.IconContent.FormBrowser]);
@@ -407,6 +416,30 @@ namespace ElectronicObserver.Window
 			}
 		}
 
+		public void ResetQuestProgress()
+		{
+			try
+			{
+				if (IsHandleCreated && this.InvokeRequired)
+				{
+					this.BeginInvoke((Action)ResetQuestProgress);
+					return;
+				}
+
+				KCDatabase.Instance.Quest.Clear();
+				KCDatabase.Instance.QuestProgress.Clear();
+				_parent?.fQuest?.ResetQuestView();
+				Utility.Logger.Add(2, "リモート操作により任務データを初期化しました。");
+				OnDataChanged();
+				SyncHudData();
+			}
+			catch (Exception ex)
+			{
+				// 例外を WCF チャネルへ返すと EOBrowser 側が親プロセス終了と誤認し得るため捕捉する
+				Utility.ErrorReporter.SendErrorReport(ex, "任務データの初期化に失敗しました。");
+			}
+		}
+
 		public void GetIconResource()
 		{
 			try
@@ -602,24 +635,36 @@ namespace ElectronicObserver.Window
 
 				InitializationStage |= InitializationStageFlag.BrowserConnected;
 
-				// 遠隔HUD同期タイマーの初期化と起動 (2秒毎にゲームデータを送信)
+				// ブラウザ再起動時の二重起動を防ぐため既存タイマーを破棄してから再生成する
+				_hudTimer?.Dispose();
+				_hudPeriodicTickCount = 0;
 				_hudTimer = new Timer();
 				_hudTimer.Interval = 2000;
-				_hudTimer.Tick += (s, ev) => SyncHudData();
+				_hudTimer.Tick += (s, ev) =>
+				{
+					_hudPeriodicTickCount++;
+					if (_hudPeriodicTickCount >= HudPeriodicRefreshTicks)
+					{
+						_hudPeriodicTickCount = 0;
+						OnDataChanged();
+					}
+					SyncHudData();
+				};
 				_hudTimer.Start();
 
-				// ログ追加イベントドリブン更新（ログが追加された際に即座にHUDデータを再送信）
-				Utility.Logger.Instance.LogAdded += (Utility.Logger.LogData data) =>
+				if (!_logAddedSubscribed)
 				{
-					if (data.Priority >= 1 && Browser != null && !Browser.Closed && Browser.Proxy != null)
+					_logAddedSubscribed = true;
+					Utility.Logger.Instance.LogAdded += (Utility.Logger.LogData data) =>
 					{
-						// データ変更フラグを立ててから SyncHudData を呼び出す
-						OnDataChanged();
-						// 定期更新と同じ SyncHudData を利用（クライアント側で差分処理を行う）
-						// Invoke しないのは、GUIスレッドの処理順序を乱さないため
-						Task.Run(() => SyncHudData());
-					}
-				};
+						if (data.Priority >= 1 && Browser != null && !Browser.Closed && Browser.Proxy != null)
+						{
+							OnDataChanged();
+							// GUIスレッドの処理順序を乱さないためバックグラウンドで送信する
+							Task.Run(() => SyncHudData());
+						}
+					};
+				}
 
 			}));
 		}
@@ -629,6 +674,13 @@ namespace ElectronicObserver.Window
 		/// </summary>
 		private void SubscribeHudApiEvents()
 		{
+			// QuestUpdated は CloseBrowser で解除されるためガードの外で毎回張り直す。
+			// 解除を経ていない再接続では -= が no-op となり重複購読にはならない。
+			KCDatabase.Instance.Quest.QuestUpdated -= OnDataChanged;
+			KCDatabase.Instance.Quest.QuestUpdated += OnDataChanged;
+
+			if (_hudEventsSubscribed) return;
+
 			try
 			{
 				void RegisterResponse(string api)
@@ -645,25 +697,60 @@ namespace ElectronicObserver.Window
 					else Utility.Logger.Add(2, $"[FormBrowserHost] APIObserver に '{api}' が未登録です。");
 				}
 
-				// 資源・港湾変更
+				// 資源・母港
 				RegisterResponse("api_get_member/material");
 				RegisterResponse("api_port/port");
-				// 艦隊状態変更
+				// 艦隊・入渠・遠征
 				RegisterResponse("api_get_member/deck");
 				RegisterResponse("api_get_member/ndock");
-				// 戦闘状態変更（単艦隊）
+				RegisterResponse("api_get_member/ship_deck");
+				RegisterResponse("api_get_member/ship2");
+				RegisterResponse("api_get_member/ship3");
+				RegisterRequest("api_req_mission/start");
+				RegisterResponse("api_req_mission/start");
+				RegisterResponse("api_req_mission/result");
+				// 出撃マップ・基地空襲・泊地修理
+				RegisterResponse("api_req_map/start");
+				RegisterResponse("api_req_map/next");
+				RegisterResponse("api_req_map/air_raid");
+				RegisterResponse("api_req_map/anchorage_repair");
+				// 戦闘（通常艦隊・夜戦）
 				RegisterResponse("api_req_sortie/battle");
+				RegisterResponse("api_req_sortie/airbattle");
+				RegisterResponse("api_req_sortie/ld_airbattle");
+				RegisterResponse("api_req_sortie/night_to_day");
+				RegisterResponse("api_req_sortie/ld_shooting");
+				RegisterResponse("api_req_sortie/goback_port");
 				RegisterResponse("api_req_sortie/battleresult");
-				// 戦闘状態変更（連合艦隊）
+				RegisterResponse("api_req_battle_midnight/battle");
+				RegisterResponse("api_req_battle_midnight/sp_midnight");
+				// 戦闘（連合艦隊・夜戦）
 				RegisterResponse("api_req_combined_battle/battle");
+				RegisterResponse("api_req_combined_battle/battle_water");
+				RegisterResponse("api_req_combined_battle/airbattle");
+				RegisterResponse("api_req_combined_battle/ld_airbattle");
+				RegisterResponse("api_req_combined_battle/ld_shooting");
+				RegisterResponse("api_req_combined_battle/midnight_battle");
+				RegisterResponse("api_req_combined_battle/sp_midnight");
+				RegisterResponse("api_req_combined_battle/ec_battle");
+				RegisterResponse("api_req_combined_battle/ec_midnight_battle");
+				RegisterResponse("api_req_combined_battle/ec_night_to_day");
+				RegisterResponse("api_req_combined_battle/each_battle");
+				RegisterResponse("api_req_combined_battle/each_battle_water");
+				RegisterResponse("api_req_combined_battle/goback_port");
 				RegisterResponse("api_req_combined_battle/battleresult");
-				// 戦闘状態変更（練習戦闘）
+				// 演習
 				RegisterResponse("api_req_practice/battle");
+				RegisterResponse("api_req_practice/midnight_battle");
 				RegisterResponse("api_req_practice/battle_result");
-				// クエスト状態変更
+				// 任務
+				RegisterResponse("api_get_member/questlist");
+				RegisterRequest("api_req_quest/clearitemget");
 				RegisterResponse("api_req_quest/clearitemget");
+				RegisterRequest("api_req_quest/stop");
 				// 建造
 				RegisterRequest("api_req_kousyou/createship");
+				RegisterRequest("api_req_kousyou/createship_speedchange");
 				RegisterResponse("api_get_member/kdock");
 				// 入渠
 				RegisterRequest("api_req_nyukyo/start");
@@ -672,8 +759,11 @@ namespace ElectronicObserver.Window
 				RegisterResponse("api_req_hokyu/charge");
 				RegisterResponse("api_req_kaisou/slot_exchange_index");
 				RegisterRequest("api_req_hensei/change");
+				RegisterResponse("api_req_hensei/preset_select");
+				RegisterRequest("api_req_hensei/combined");
 				RegisterResponse("api_req_kaisou/powerup");
 
+				_hudEventsSubscribed = true;
 				Utility.Logger.Add(1, "[FormBrowserHost] HUD自動更新用APIイベントの購読を完了しました。");
 			}
 			catch (Exception ex)
@@ -779,6 +869,10 @@ namespace ElectronicObserver.Window
 			_hudTimer?.Stop();
 			_hudTimer?.Dispose();
 			_hudTimer = null;
+			if (_hudEventsSubscribed)
+			{
+				KCDatabase.Instance.Quest.QuestUpdated -= OnDataChanged;
+			}
 
 			try
 			{
@@ -979,24 +1073,37 @@ namespace ElectronicObserver.Window
 						string state = "ACTIVE";
 						string stateText = "ACTIVE / 出撃可能";
 						string remaining = "";
+						long? remainingMs = null;
 
-						// 1. 遠征中のチェック
-						if (fleet.ExpeditionState == 1)
+						// ExpeditionState: 1=遠征中, 2=遠征帰投, 3=強制帰投中
+						if (fleet.ExpeditionState != 0)
 						{
 							state = "MISSION";
-							var timeLeft = fleet.ExpeditionTime - DateTime.Now;
-							if (timeLeft.TotalSeconds > 0)
+							if (fleet.ExpeditionState == 2)
 							{
-								remaining = string.Format("{0:D2}:{1:D2}:{2:D2}", (int)timeLeft.TotalHours, timeLeft.Minutes, timeLeft.Seconds);
-								stateText = $"MISSION [{remaining}]";
+								stateText = "MISSION [帰還完了]";
+								remainingMs = 0;
 							}
-							else stateText = "MISSION [帰還完了]";
+							else
+							{
+								var timeLeft = fleet.ExpeditionTime - DateTime.Now;
+								if (timeLeft.TotalSeconds > 0)
+								{
+									remaining = string.Format("{0:D2}:{1:D2}:{2:D2}", (int)timeLeft.TotalHours, timeLeft.Minutes, timeLeft.Seconds);
+									stateText = $"MISSION [{remaining}]";
+									remainingMs = (long)Math.Ceiling(timeLeft.TotalMilliseconds);
+								}
+								else
+								{
+									stateText = "MISSION [帰還完了]";
+									remainingMs = 0;
+								}
+							}
 						}
 						// 2. 入渠中のチェック（艦隊内に入渠中の艦艇がいる場合）
 						else if (fleet.MembersInstance.Any(ship => ship != null && ship.RepairingDockID >= 0))
 						{
 							state = "DOCKING";
-							// 入渠中の艦艇の完了時間を取得（最も遅いものを表示）
 							var dockingShips = fleet.MembersInstance.Where(ship => ship != null && ship.RepairingDockID >= 0).ToList();
 							var maxCompletionTime = dockingShips.Max(ship =>
 							{
@@ -1008,8 +1115,13 @@ namespace ElectronicObserver.Window
 							{
 								remaining = string.Format("{0:D2}:{1:D2}:{2:D2}", (int)timeLeft.TotalHours, timeLeft.Minutes, timeLeft.Seconds);
 								stateText = $"DOCKING [{remaining}]";
+								remainingMs = (long)Math.Ceiling(timeLeft.TotalMilliseconds);
 							}
-							else stateText = "DOCKING [完了]";
+							else
+							{
+								stateText = "DOCKING [完了]";
+								remainingMs = 0;
+							}
 						}
 						// 3. 大破警告・疲労警告のチェック
 						else
@@ -1041,7 +1153,8 @@ namespace ElectronicObserver.Window
 							shipList.Add(BuildShipJson(ship, fleet.FleetID));
 						}
 						string shipsJson = string.Join(",", shipList);
-						fleetList.Add($"{{\"id\":{fleet.FleetID},\"name\":\"{EscapeJson(fleet.Name)}\",\"state\":\"{state}\",\"stateText\":\"{EscapeJson(stateText)}\",\"expeditionRemaining\":\"{remaining}\",\"ships\":[{shipsJson}]}}");
+						string remainingMsJson = remainingMs.HasValue ? remainingMs.Value.ToString() : "null";
+						fleetList.Add($"{{\"id\":{fleet.FleetID},\"name\":\"{EscapeJson(fleet.Name)}\",\"state\":\"{state}\",\"stateText\":\"{EscapeJson(stateText)}\",\"expeditionRemaining\":\"{remaining}\",\"remainingMs\":{remainingMsJson},\"ships\":[{shipsJson}]}}");
 					}
 					sb.Append(string.Join(",", fleetList));
 				}
@@ -1092,7 +1205,10 @@ namespace ElectronicObserver.Window
 						}
 					}
 
-					string predict = "BATTLE IN PROGRESS";
+					var activeBattleForPhase = battle.SecondBattle ?? battle.FirstBattle;
+					string predict = (battle.Result != null && !string.IsNullOrEmpty(battle.Result.Rank))
+						? "BATTLE COMPLETE"
+						: (activeBattleForPhase is ElectronicObserver.Data.Battle.BattleNight ? "NIGHT BATTLE" : "BATTLE IN PROGRESS");
 					sb.Append($"\"area\":\"{EscapeJson(area)}\",");
 					sb.Append($"\"enemy\":\"{EscapeJson(enemy)}\",");
 					sb.Append($"\"predict\":\"{EscapeJson(predict)}\"");
@@ -1136,8 +1252,8 @@ namespace ElectronicObserver.Window
 						var friendInitHPs = initial?.FriendInitialHPs;
 						var friendMaxHPs = initial?.FriendMaxHPs;
 						
-						// 航空戦フェーズが存在する場合は触接状態を抽出
-						var airBattle = activeBattle as ElectronicObserver.Data.Battle.BattleDay;
+						// 夜戦移行後も昼戦の航空戦・触接結果を保持するため activeBattle ではなく battle.BattleDay を参照する
+						var airBattle = battle.BattleDay;
 						touch = $"味方: {(airBattle?.AirBattle?.IsAvailable ?? false ? Constants.GetSearchingResultShort(airBattle.AirBattle.TouchAircraftFriend) : "-")} / 敵: {(airBattle?.AirBattle?.IsAvailable ?? false ? Constants.GetSearchingResultShort(airBattle.AirBattle.TouchAircraftEnemy) : "-")}";
 						sb.Append($"\"touch\":\"{EscapeJson(touch)}\",");
 		

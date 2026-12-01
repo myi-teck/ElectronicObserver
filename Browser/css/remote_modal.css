@@ -301,6 +301,7 @@
     font-size: 12px;
     margin: 0 0 12px;
     font-family: var(--font-tt);
+    white-space: pre-line;
 }
 
 #confirm-modal-box .modal-btn-group {

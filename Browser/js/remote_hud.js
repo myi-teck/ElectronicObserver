@@ -402,8 +402,8 @@ async function updateHud() {
             const bat = data.battle.data;
             if (bat) {
                 document.getElementById('battle-area').textContent = bat.area;
-                document.getElementById('battle-enemy').textContent = bat.enemy;
-                document.getElementById('battle-predict').textContent = bat.predict;
+                document.getElementById('battle-enemy').textContent = `ENEMY: ${bat.enemy || 'NO SIGNAL'}`;
+                document.getElementById('battle-predict').textContent = bat.predict || 'NO PREDICT';
             }
         }
 
@@ -445,10 +445,13 @@ async function updateHud() {
                     airEl.style.display = 'none';
                 }
 
-                document.getElementById('battle-predict').textContent = com.predict || 'NO PREDICT';
-
-                const enemyText = com.enemyDesc || 'NO SIGNAL';
-                document.getElementById('battle-enemy').textContent = `ENEMY: ${enemyText}`;
+                // combat ペイロードは predict/enemyDesc を含まないため、値がある場合のみ上書きする
+                if (com.predict) {
+                    document.getElementById('battle-predict').textContent = com.predict;
+                }
+                if (com.enemyDesc) {
+                    document.getElementById('battle-enemy').textContent = `ENEMY: ${com.enemyDesc}`;
+                }
 
                 const container = document.getElementById('combat-fleets-container');
                 container.innerHTML = '';
@@ -754,6 +757,59 @@ function updateHudData(data) {
     }
 }
 
+// 遠征・入渠の残り時間ローカルカウントダウン（サーバー10秒同期の間の1秒刻み補間。通信負荷ゼロ）
+let _fleetCountdownTimer = null;
+let _fleetCountdownTargets = [];
+
+function formatRemainingHms(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const hours = Math.floor(totalSec / 3600);
+    const minutes = Math.floor((totalSec % 3600) / 60);
+    const seconds = totalSec % 60;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function stopFleetCountdownTimer() {
+    if (_fleetCountdownTimer !== null) {
+        clearInterval(_fleetCountdownTimer);
+        _fleetCountdownTimer = null;
+    }
+}
+
+function tickFleetCountdowns() {
+    if (_fleetCountdownTargets.length === 0) {
+        stopFleetCountdownTimer();
+        return;
+    }
+    const now = Date.now();
+    let hasActive = false;
+    for (let i = 0; i < _fleetCountdownTargets.length; i++) {
+        const target = _fleetCountdownTargets[i];
+        if (!target.el || !target.el.isConnected) continue;
+        const remaining = target.endTimeMs - now;
+        if (remaining > 0) {
+            target.el.textContent = `${target.state} [${formatRemainingHms(remaining)}]`;
+            hasActive = true;
+        } else {
+            target.el.textContent = target.state === 'MISSION' ? 'MISSION [帰還完了]' : 'DOCKING [完了]';
+        }
+    }
+    if (!hasActive) {
+        _fleetCountdownTargets = [];
+        stopFleetCountdownTimer();
+    }
+}
+
+function syncFleetCountdownTimer() {
+    if (_fleetCountdownTargets.length === 0) {
+        stopFleetCountdownTimer();
+        return;
+    }
+    if (_fleetCountdownTimer === null) {
+        _fleetCountdownTimer = setInterval(tickFleetCountdowns, 1000);
+    }
+}
+
 function stateClassOf(state) {
     if (state === 'MISSION') return 'fleet-state-expedition';
     if (state === 'DOCKING') return 'fleet-state-docking';
@@ -780,6 +836,10 @@ function renderFleetHud(fleets = window._fleetData) {
     window._fleetData = fleets;
     fleetHud.innerHTML = '';
 
+    // PC と端末間の時刻ズレを避けるため、サーバーからの相対残り時間(remainingMs)を受信時刻へ加算する
+    const receivedAt = Date.now();
+    _fleetCountdownTargets = [];
+
     fleets.forEach(fleet => {
         const item = document.createElement('div');
         item.className = `fleet-hud-item ${stateClassOf(fleet.state)}`;
@@ -804,6 +864,14 @@ function renderFleetHud(fleets = window._fleetData) {
         statusSpan.className = 'fleet-status';
         statusSpan.textContent = fleet.stateText || (fleet.state === 'MISSION' ? 'MISSION' : 'READY');
 
+        if ((fleet.state === 'MISSION' || fleet.state === 'DOCKING') && typeof fleet.remainingMs === 'number' && fleet.remainingMs > 0) {
+            _fleetCountdownTargets.push({
+                el: statusSpan,
+                state: fleet.state,
+                endTimeMs: receivedAt + fleet.remainingMs
+            });
+        }
+
         item.appendChild(numSpan);
         item.appendChild(statusSpan);
         fleetHud.appendChild(item);
@@ -813,6 +881,8 @@ function renderFleetHud(fleets = window._fleetData) {
     label.className = 'fleet-hud-label';
     label.textContent = 'Tap 2 Toggle';
     fleetHud.appendChild(label);
+
+    syncFleetCountdownTimer();
 }
 
 //============================================================================================
@@ -835,7 +905,7 @@ function renderBattleHud(bat) {
     try {
         if (!bat) return;
         setElText('battle-area', bat.area);
-        setElText('battle-enemy', bat.enemy);
+        setElText('battle-enemy', bat.enemy ? `ENEMY: ${bat.enemy}` : 'ENEMY: NO SIGNAL');
         setElText('battle-predict', bat.predict);
     } catch (error) {
         console.error('[HUD] renderBattleHud error:', error);
@@ -889,9 +959,9 @@ function renderCombatHud(com) {
 
         setConditionalDisplay('combat-air', com.airBattle, v => `AIR: ${v}`);
 
-        // 共有要素（battle-predict, battle-enemy）
-        setElText('battle-predict', com.predict || 'NO PREDICT');
-        setElText('battle-enemy', `ENEMY: ${com.enemyDesc || 'NO SIGNAL'}`);
+        // combat ペイロードは predict/enemyDesc を含まないため、値がある場合のみ上書きする
+        if (com.predict) setElText('battle-predict', com.predict);
+        if (com.enemyDesc) setElText('battle-enemy', `ENEMY: ${com.enemyDesc}`);
     } catch (error) {
         console.error('[HUD] renderCombatHud error:', error);
         if (window.__eventLog) window.__eventLog.consoleLog('error', '[HUD] renderCombatHud error: ' + (error && error.message ? error.message : error), 'HUD_RENDER_COMBAT_ERR');

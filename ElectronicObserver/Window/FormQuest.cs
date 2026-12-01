@@ -544,6 +544,21 @@ namespace ElectronicObserver.Window
 		}
 
 
+		/// <summary>
+		/// 任務表示を未取得状態へ初期化する。
+		/// Quest.IsLoaded が false になると Updated() が早期リターンするため、外部からの初期化時は本メソッドを直接呼ぶ。
+		/// </summary>
+		public void ResetQuestView()
+		{
+			if (IsDisposed) return;
+			if (IsHandleCreated && InvokeRequired)
+			{
+				BeginInvoke((Action)ResetQuestView);
+				return;
+			}
+			ClearQuestView();
+		}
+
 		private void ClearQuestView()
 		{
 

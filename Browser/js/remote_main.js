@@ -675,6 +675,24 @@ if (btnDummyVideo) {
 }
 
 //============================================================================================
+// 任務進捗リセットボタン（本体 FormQuest の初期化と同等操作）
+//============================================================================================
+const btnResetQuest = document.getElementById('btn-reset-quest');
+if (btnResetQuest) {
+    btnResetQuest.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showConfirmModal('任務データを初期化します。\nデータに齟齬が生じている場合以外での使用は推奨しません。\nよろしいですか？', () => {
+            fetch('/control?action=reset_quest', { cache: 'no-store' })
+                .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); })
+                .catch(function (err) {
+                    console.warn('[QuestReset] /control reset_quest failed:', err);
+                    if (window.__eventLog) window.__eventLog.consoleLog('warn', '[QuestReset] 任務進捗リセット送信失敗: ' + err, 'QUEST_RESET_FAIL');
+                });
+        });
+    });
+}
+
+//============================================================================================
 // フィルター・暗視の初期化
 //============================================================================================
 // ページロード時にフィルターを初期適用
