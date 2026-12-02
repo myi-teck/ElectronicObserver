@@ -155,6 +155,7 @@
 			this.RemoteNotification_Priority.Size = new System.Drawing.Size(120, 20);
 			this.RemoteNotification_Priority.TabIndex = 9;
 			this.RemoteNotification_Priority.SelectedIndex = 2;
+			this.RemoteNotification_Priority.SelectedIndexChanged += new System.EventHandler(this.InputChanged);
 			// 
 			// RemoteNotification_AllowUntrustedTls
 			// 

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ElectronicObserver.Utility;
@@ -37,7 +36,9 @@ namespace ElectronicObserver.Window.Dialog
 			RemoteNotification_ServerUrl.Text = s.NtfyBaseUrl;
 			RemoteNotification_Topic.Text = s.NtfyTopic;
 			RemoteNotification_AccessToken.Text = s.NtfyAccessToken;
-			RemoteNotification_Priority.SelectedIndex = Math.Max(0, Math.Min(4, s.Priority - 1));
+			// 範囲外値（手編集 XML 等）は端点へ clamp しない。OK 確認で保存値が暗黙改変されるため、
+			// 未選択にし検証で不正化させる
+			RemoteNotification_Priority.SelectedIndex = s.Priority >= 1 && s.Priority <= 5 ? s.Priority - 1 : -1;
 			RemoteNotification_AllowUntrustedTls.Checked = s.AllowUntrustedTls;
 
 			RemoteNotification_Expedition.Checked = s.NotifyExpedition;
@@ -59,10 +60,6 @@ namespace ElectronicObserver.Window.Dialog
 		{
 			error = "";
 
-			// マスタ無効時は送信先欄を検証しない（未入力でも OK 可）
-			if (!RemoteNotification_Enabled.Checked)
-				return true;
-
 			if (!RemoteNotify.NtfyChannel.IsValidServerUrl(RemoteNotification_ServerUrl.Text))
 			{
 				error = "サーバーURL: http/https で、末尾スラッシュなしで入力してください。";
@@ -72,6 +69,14 @@ namespace ElectronicObserver.Window.Dialog
 			if (!RemoteNotify.NtfyChannel.IsValidTopic(RemoteNotification_Topic.Text))
 			{
 				error = "トピック: 英数字・ハイフン(-)・アンダースコア(_) の 1〜64 文字で入力してください。";
+				return false;
+			}
+
+			// 範囲外値は未選択(-1)として読み込まれる。通常選択では 1〜5 以外にならないため、不正はこの経路からのみ到達する
+			var priority = RemoteNotification_Priority.SelectedIndex + 1;
+			if (priority < 1 || priority > 5)
+			{
+				error = "優先度: 1〜5 のいずれかを選択してください。";
 				return false;
 			}
 
@@ -107,6 +112,13 @@ namespace ElectronicObserver.Window.Dialog
 					RemoteNotification_Priority.SelectedIndex + 1,
 					RemoteNotification_AllowUntrustedTls.Checked);
 
+				// await は最大 10 秒待てるため、その間にフォームが閉じられ得る。
+				// 破棄済みコントロールへの書込は例外を送出し、async void から逸脱した
+				// 例外は呼び出し元で捕捉できず UI スレッドの未処理例外として噴くため、
+				// 破棄済みなら続行しない
+				if (this.IsDisposed)
+					return;
+
 				if (ok)
 					RemoteNotification_Status.Text = "テスト送信に成功しました。";
 				else
@@ -117,12 +129,16 @@ namespace ElectronicObserver.Window.Dialog
 			}
 			catch (Exception ex)
 			{
+				if (this.IsDisposed)
+					return;
+
 				RemoteNotification_Status.Text = "テスト送信に失敗しました: " + ex.Message;
 				Logger.Add(3, "リモート通知: テスト送信で例外が発生しました。" + ex.Message);
 			}
 			finally
 			{
-				RemoteNotification_Test.Enabled = true;
+				if (!this.IsDisposed)
+					RemoteNotification_Test.Enabled = true;
 			}
 		}
 
