@@ -31,7 +31,9 @@ namespace ElectronicObserver.RemoteNotify
 			Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
 		};
 
-		// ntfy の本文上限（バイト）。超過分はサーバー側で attachment 化され通知として表示されないため事前拒否
+		// ntfy の本文上限（バイト、既定 message-size-limit）。上限と等しい本文はサーバーが attachment と見なすため
+		// （ntfy v2.38.3 util.Peek: LimitReached は read == limit で成立し、等長ボディは attachment 経路へ落ちる・
+		// attachments 無効のサーバーでは 400 を返す）、通知として確実に配信される最大サイズは上限未満
 		const int MaxMessageBytes = 4096;
 
 		static readonly Regex TopicPattern = new Regex(@"^[-_A-Za-z0-9]{1,64}$", RegexOptions.Compiled);
@@ -95,9 +97,9 @@ namespace ElectronicObserver.RemoteNotify
 				if (!IsConfigured(m))
 					return (false, "送信先が設定されていません（URL・トピック・優先度）。");
 
-				// 超過は attachment 化されるため本文として送らない
-				if (Encoding.UTF8.GetByteCount(m.Message ?? "") > MaxMessageBytes)
-					return (false, "本文が " + MaxMessageBytes + " バイトを超えています。");
+				// 上限以上は attachment 化（または 400）され通知として表示されないため本文として送らない
+				if (Encoding.UTF8.GetByteCount(m.Message ?? "") >= MaxMessageBytes)
+					return (false, "本文は " + MaxMessageBytes + " バイト未満である必要があります。");
 
 				// TLS 方針は送信スナップショットで選ぶ（検証時点でライブ設定は読まない）
 				var client = m.AllowUntrustedTls ? _insecure : _strict;
