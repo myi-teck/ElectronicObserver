@@ -26,6 +26,10 @@ namespace ElectronicObserver.Notifier
 			Initialize();
 		}
 
+
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.ConditionRepair;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "母港給糧艦システム";

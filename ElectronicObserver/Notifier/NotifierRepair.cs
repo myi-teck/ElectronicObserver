@@ -30,6 +30,9 @@ namespace ElectronicObserver.Notifier
 		}
 
 
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.Repair;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "入渠完了";

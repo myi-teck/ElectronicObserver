@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Windows.Forms;
+using RemoteNotifyKind = ElectronicObserver.RemoteNotify.RemoteNotifyKind;
 
 namespace ElectronicObserver.Utility
 {
@@ -1629,6 +1630,76 @@ namespace ElectronicObserver.Utility
 
 
 			/// <summary>
+			/// [遠隔通知] スマートフォン等への外部プッシュ送信の設定を扱います。
+			/// </summary>
+			public class ConfigRemoteNotify : ConfigPartBase
+			{
+				public bool Enabled { get; set; }
+				public string Channel { get; set; }
+				public string NtfyBaseUrl { get; set; }
+				public string NtfyTopic { get; set; }
+				public string NtfyAccessToken { get; set; }
+				public bool NotifyExpedition { get; set; }
+				public bool NotifyRepair { get; set; }
+				public bool NotifyCondition { get; set; }
+				public bool NotifyConstruction { get; set; }
+				public bool NotifyDamage { get; set; }
+				public bool NotifyAnchorageRepair { get; set; }
+				public bool NotifyBaseAirCorps { get; set; }
+				public bool NotifyConditionRepair { get; set; }
+				public int Priority { get; set; }
+				public bool AllowUntrustedTls { get; set; }
+
+				public ConfigRemoteNotify()
+				{
+					Enabled = false; Channel = "ntfy";
+					NtfyBaseUrl = ""; NtfyTopic = ""; NtfyAccessToken = "";
+					NotifyExpedition = true; NotifyRepair = true; NotifyCondition = true;
+					NotifyConstruction = false; NotifyDamage = false;
+					NotifyAnchorageRepair = false; NotifyBaseAirCorps = false; NotifyConditionRepair = false;
+					Priority = 3; AllowUntrustedTls = false;
+				}
+
+				/// <summary>
+				/// この種が遠隔送信対象かどうかの設定上の判定。
+				/// DataContractSerializer は [DataMember] を付けたプロパティのみ直列化するため、メソッドは直列化対象にならず属性は不要（通常メソッド）。
+				/// </summary>
+				public bool IsEnabledFor(RemoteNotifyKind kind) => kind switch
+				{
+					RemoteNotifyKind.Expedition => NotifyExpedition,
+					RemoteNotifyKind.Construction => NotifyConstruction,
+					RemoteNotifyKind.Repair => NotifyRepair,
+					RemoteNotifyKind.Condition => NotifyCondition,
+					RemoteNotifyKind.Damage => NotifyDamage,
+					RemoteNotifyKind.AnchorageRepair => NotifyAnchorageRepair,
+					RemoteNotifyKind.BaseAirCorps => NotifyBaseAirCorps,
+					RemoteNotifyKind.ConditionRepair => NotifyConditionRepair,
+					_ => false
+				};
+
+				/// <summary>
+				/// 既存のセクションインスタンスへメンバーをコピーする。
+				/// セクションプロパティは private set（既存全セクションの慣習）のため、外部クラスからの書出は
+				/// オブジェクト置換ではなくこのメソッドでメンバー単位に行う（ApplyToConfiguration 系の慣習に倣う）。
+				/// 全 public プロパティ（15 件）を無条件でコピーするため、ライブ設定からの作業コピー生成にも使う。
+				/// プロパティを追加した場合は本メソッドへの追記が必須です（漏れるとコピー先でそのメンバーが既定値に戻る）。
+				/// </summary>
+				public void CopyFrom(ConfigRemoteNotify src)
+				{
+					Enabled = src.Enabled; Channel = src.Channel;
+					NtfyBaseUrl = src.NtfyBaseUrl; NtfyTopic = src.NtfyTopic; NtfyAccessToken = src.NtfyAccessToken;
+					NotifyExpedition = src.NotifyExpedition; NotifyRepair = src.NotifyRepair; NotifyCondition = src.NotifyCondition;
+					NotifyConstruction = src.NotifyConstruction; NotifyDamage = src.NotifyDamage;
+					NotifyAnchorageRepair = src.NotifyAnchorageRepair; NotifyBaseAirCorps = src.NotifyBaseAirCorps; NotifyConditionRepair = src.NotifyConditionRepair;
+					Priority = src.Priority; AllowUntrustedTls = src.AllowUntrustedTls;
+				}
+			}
+			/// <summary>[遠隔通知]</summary>
+			[DataMember]
+			public ConfigRemoteNotify RemoteNotify { get; private set; }
+
+
+			/// <summary>
 			/// SyncBGMPlayer の設定を扱います。
 			/// </summary>
 			public class ConfigBGMPlayer : ConfigPartBase
@@ -1769,6 +1840,7 @@ namespace ElectronicObserver.Utility
 				NotifierAnchorageRepair = new ConfigNotifierAnchorageRepair();
 				NotifierBaseAirCorps = new ConfigNotifierBaseAirCorps();
 				NotifierConditionRepair = new ConfigNotifierBase();
+				RemoteNotify = new ConfigRemoteNotify();
 
 				BGMPlayer = new ConfigBGMPlayer();
 				FleetImageGenerator = new ConfigFleetImageGenerator();

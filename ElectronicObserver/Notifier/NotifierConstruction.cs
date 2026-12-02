@@ -30,6 +30,9 @@ namespace ElectronicObserver.Notifier
 		}
 
 
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.Construction;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "建造完了";

@@ -35,6 +35,10 @@ namespace ElectronicObserver.Window.Dialog
 		private string _remoteControllerPassword;
 		private System.Windows.Forms.Button FormBrowser_RemoteControllerSettingButton;
 
+		// リモート通知設定の作業コピー。ライブ設定単体とは参照を共有しない（読込時にクローン生成）
+		private Configuration.ConfigurationData.ConfigRemoteNotify _remoteNotification;
+		private System.Windows.Forms.Button Notification_RemoteSettingButton;
+
 
 		public DialogConfiguration()
 		{
@@ -43,6 +47,7 @@ namespace ElectronicObserver.Window.Dialog
 			_shownTime = DateTime.Now;
 
 			InitializeRemoteControllerSettingsControls();
+			InitializeRemoteNotificationSettingControls();
 		}
 
 		public DialogConfiguration(Configuration.ConfigurationData config)
@@ -544,6 +549,9 @@ namespace ElectronicObserver.Window.Dialog
 			_remoteControllerAddress = config.FormBrowser.RemoteControllerAddress;
 			_remoteControllerPassword = config.FormBrowser.RemoteControllerPassword;
 
+			_remoteNotification = new Configuration.ConfigurationData.ConfigRemoteNotify();
+			_remoteNotification.CopyFrom(config.RemoteNotify);
+
 			//finalize
 			UpdateParameter();
 		}
@@ -788,6 +796,8 @@ namespace ElectronicObserver.Window.Dialog
 			config.FormBrowser.RemoteControllerPort = _remoteControllerPort;
 			config.FormBrowser.RemoteControllerAddress = _remoteControllerAddress;
 			config.FormBrowser.RemoteControllerPassword = _remoteControllerPassword;
+
+			config.RemoteNotify.CopyFrom(_remoteNotification);
 		}
 
 
@@ -1023,6 +1033,37 @@ namespace ElectronicObserver.Window.Dialog
 					_remoteControllerAddress = dialog.ResultAddress;
 					_remoteControllerPassword = dialog.ResultPassword;
 				}
+			}
+		}
+
+		/// <summary>
+		/// リモート通知設定用UIボタンを動的生成・配置します。
+		/// </summary>
+		private void InitializeRemoteNotificationSettingControls()
+		{
+			this.Notification_RemoteSettingButton = new System.Windows.Forms.Button();
+			// 通知タブ右側の空きスペース（X=170, Y=6）に配置。左列の既存コントロールと下部 label10（Y=289〜）と重ならない位置
+			this.Notification_RemoteSettingButton.Location = new System.Drawing.Point(170, 6);
+			this.Notification_RemoteSettingButton.Name = "Notification_RemoteSettingButton";
+			this.Notification_RemoteSettingButton.Size = new System.Drawing.Size(150, 23);
+			this.Notification_RemoteSettingButton.Text = "リモート通知の設定...";
+			this.Notification_RemoteSettingButton.UseVisualStyleBackColor = true;
+			this.Notification_RemoteSettingButton.Click += new System.EventHandler(this.Notification_RemoteSettingButton_Click);
+
+			// タブページに追加
+			this.tabPage11.Controls.Add(this.Notification_RemoteSettingButton);
+		}
+
+		/// <summary>
+		/// リモート通知設定ボタンがクリックされた際のダイアログ表示処理。
+		/// </summary>
+		private void Notification_RemoteSettingButton_Click(object sender, EventArgs e)
+		{
+			// コピーを渡し、OK 時のみ検証済み値を自フィールドへ確定する（Cancel 時は _remoteNotification を変更しない）
+			using (var dialog = new DialogRemoteNotification(_remoteNotification))
+			{
+				if (dialog.ShowDialog(this) == System.Windows.Forms.DialogResult.OK)
+					_remoteNotification.CopyFrom(dialog.Result);
 			}
 		}
 	}

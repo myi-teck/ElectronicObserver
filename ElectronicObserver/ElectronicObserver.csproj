@@ -270,6 +270,17 @@
     <Compile Include="Notifier\NotifierRepair.cs" />
     <Compile Include="Notifier\NotifierExpedition.cs" />
     <Compile Include="Notifier\NotifierManager.cs" />
+    <Compile Include="RemoteNotify\RemoteNotifyKind.cs" />
+    <Compile Include="RemoteNotify\RemoteNotifyMessage.cs" />
+    <Compile Include="RemoteNotify\IRemoteNotifyChannel.cs" />
+    <Compile Include="RemoteNotify\NtfyChannel.cs" />
+    <Compile Include="RemoteNotify\RemoteNotifier.cs" />
+    <Compile Include="Window\Dialog\DialogRemoteNotification.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Window\Dialog\DialogRemoteNotification.Designer.cs">
+      <DependentUpon>DialogRemoteNotification.cs</DependentUpon>
+    </Compile>
     <Compile Include="Observer\kcsapi\api_get_member\base_air_corps.cs" />
     <Compile Include="Observer\kcsapi\api_get_member\material.cs" />
     <Compile Include="Observer\kcsapi\api_get_member\payitem.cs" />

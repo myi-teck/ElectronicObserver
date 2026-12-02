@@ -80,6 +80,9 @@ namespace ElectronicObserver.Notifier
 		}
 
 
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.Damage;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "！大破警告！";

@@ -32,6 +32,9 @@ namespace ElectronicObserver.Notifier
 		}
 
 
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.Expedition;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "遠征帰投";

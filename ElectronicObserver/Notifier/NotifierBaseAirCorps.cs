@@ -103,6 +103,10 @@ namespace ElectronicObserver.Notifier
 			NotifiesEquipmentRelocation = config.NotifiesEquipmentRelocation;
 		}
 
+
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.BaseAirCorps;
+
+
 		private void Initalize()
 		{
 			DialogData.Title = "基地航空隊報告";

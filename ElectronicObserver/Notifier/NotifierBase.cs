@@ -34,6 +34,12 @@ namespace ElectronicObserver.Notifier
 		/// </summary>
 		public bool IsSilenced { get; set; }
 
+		/// <summary>
+		/// 遠隔通知におけるこの通知の種。None の場合は遠隔送信対象外。
+		/// 遠隔通知側の設定（ConfigRemoteNotify）との突合キーになる。
+		/// </summary>
+		protected internal virtual RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.None;
+
 
 		/// <summary>
 		/// 通知音
@@ -297,6 +303,10 @@ namespace ElectronicObserver.Notifier
 		{
 
 			if (!IsEnabled || IsSilenced) return;
+
+			// 本文(DialogData)は確定済みで、ローカル表示と同じタイミングで遠隔キューへ引き渡す。
+			// Dispatch は設定スナップショット＋enqueue のみでネットワーク処理をしないため、表示前に置いても送信先が遅くても UI は停止しない。
+			RemoteNotify.RemoteNotifier.Dispatch(this);
 
 			ShowDialog(customClosingHandler);
 			PlaySound();

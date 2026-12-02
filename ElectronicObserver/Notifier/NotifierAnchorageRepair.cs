@@ -37,6 +37,10 @@ namespace ElectronicObserver.Notifier
 			NotificationLevel = config.NotificationLevel;
 		}
 
+
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.AnchorageRepair;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "泊地修理発動";

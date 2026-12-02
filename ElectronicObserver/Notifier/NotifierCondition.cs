@@ -31,6 +31,9 @@ namespace ElectronicObserver.Notifier
 		}
 
 
+		protected internal override RemoteNotify.RemoteNotifyKind RemoteKind => RemoteNotify.RemoteNotifyKind.Condition;
+
+
 		private void Initialize()
 		{
 			DialogData.Title = "疲労回復";
