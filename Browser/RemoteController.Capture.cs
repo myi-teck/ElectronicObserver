@@ -1951,7 +1951,7 @@ namespace Browser
 				{
 					try
 					{
-						// 注入直後の IPC 順序差でエンジン未定義だった場合のみ短時間リトライする
+						// 失敗時は短時間リトライする（注入直後の IPC 順序差によるエンジン未定義が主因）
 						for (int attempt = 0; attempt < 3; attempt++)
 						{
 							if (await SetEnginePacingAsync("frame_ready").ConfigureAwait(false))
@@ -2057,7 +2057,7 @@ namespace Browser
 		// 全アクセスを Interlocked / Volatile で行う根拠: HandleRequest が async void でリクエストが
 		// 並走し得る上、SetEnginePacingAsync の ConfigureAwait(false) 以降はスレッドプール上で継続するため、
 		// 書き手・読み手のスレッドが固定されない（直列性を前提にしない）。
-		private int _engineWebpPaced;         // 適用済み状態: 0=未適用/不明、1=WebP pacing 適用確認済み。更新点は SetEnginePacingAsync 内のみ
+		private int _engineWebpPaced;         // 適用済み状態: 0=未適用/不明、1=WebP pacing 適用確認済み。1 を立てるのは SetEnginePacingAsync の評価成功時のみ。0 への無効化はエンジン再生成観測点（frame_ready／safety_net_inject）に限定
 		private int _enginePacingBusy;        // チェック&セット専用ガード: 0=idle、1=評価実行中。解放は TryRecoverEnginePacingAsync の finally のみ
 		private int _enginePacingLastTrySec;  // 直近の復旧失敗時刻（秒）: 失敗後約 1 秒の再試行律速（Cef 無応答時の EvaluateScriptAsync 連打防止）
 
@@ -2099,7 +2099,7 @@ namespace Browser
 				// 成功が確認できたときだけ状態を立て、失敗時は更新しない（0 のまま＝次で再試行）
 				if (response.Success && response.Result is true)
 				{
-					// _engineWebpPaced の唯一の更新点: 直接呼び出し元はどの経路でも更新漏れが構造的に起きない。
+					// _engineWebpPaced を 1 へ立てる唯一の点: 直接呼び出し元はどの経路でも更新漏れが構造的に起きない。
 					// hasWebp=false（toBlob 停止適用）は 0 へ戻し、次回の HTTP ポーリングで復旧が再発火できるようにする
 					Interlocked.Exchange(ref _engineWebpPaced, hasWebp ? 1 : 0);
 					return true;
