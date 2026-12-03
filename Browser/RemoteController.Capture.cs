@@ -403,8 +403,11 @@ namespace Browser
 				}
 
 				// まだ常駐エンジンが存在しない場合は、動的に注入して起動する（セーフティネット）
+				// 初期状態は active=false のため、注入直後に現在のコンシューマ状態へ同期する
 				string injectScript = _parent.CaptureEngineScript;
 				captureSourceFrame.ExecuteJavaScriptAsync(injectScript);
+				Interlocked.Exchange(ref _engineWebpPaced, 0);
+				_ = SetEnginePacingAsync("safety_net_inject");
 			}
 			catch (Exception ex)
 			{
@@ -1152,6 +1155,8 @@ namespace Browser
 			if (ok)
 			{
 				Log(3, "[RemoteController] WebCodecs 再初期化成功（force）");
+				// フレーム再注入直後の新エンジンは active=false で始まるため、再初期化成功時に稼働状態を同期する
+				await SetEnginePacingAsync("wcs_reinit");
 			}
 			else
 			{
@@ -1937,6 +1942,30 @@ namespace Browser
 		//====================================================================================
 		internal void NotifyCaptureSourceFrameReady()
 		{
+			// 新フレームへ再注入されたエンジンは active=false の初期状態になるため、
+			// 旧フレームに対する適用済みフラグを解除し、接続中コンシューマがあれば即座に同期する
+			Interlocked.Exchange(ref _engineWebpPaced, 0);
+			if (HasWebpConsumers() || HasWcsClientSessions())
+			{
+				_ = Task.Run(async () =>
+				{
+					try
+					{
+						// 注入直後の IPC 順序差でエンジン未定義だった場合のみ短時間リトライする
+						for (int attempt = 0; attempt < 3; attempt++)
+						{
+							if (await SetEnginePacingAsync("frame_ready").ConfigureAwait(false))
+								return;
+							await Task.Delay(100).ConfigureAwait(false);
+						}
+					}
+					catch (Exception ex)
+					{
+						Log(3, $"[RemoteController] 映像源フレーム出現時のエンジン同期に失敗: {ex.GetType().Name}: {ex.Message}");
+					}
+				});
+			}
+
 			bool retry;
 			lock (_modeLock)
 			{
@@ -2043,10 +2072,10 @@ namespace Browser
 		// 片方向操作（失敗は本メソッド内でログ化）だが await 有無は応答要件で分かれる:
 		// set_fps / mode_switch は設定の即時反映を待ってから応答するため await、
 		// WebP ループの FPS 変更同期など応答に反映を待たない低頻度注入は fire-and-forget でよい。
-		private async Task SetEnginePacingAsync(string reason)
+		private async Task<bool> SetEnginePacingAsync(string reason)
 		{
 			var captureSourceFrame = _parent.GetCaptureSourceFrame();
-			if (captureSourceFrame == null || !captureSourceFrame.IsValid) return;
+			if (captureSourceFrame == null || !captureSourceFrame.IsValid) return false;
 
 			bool hasWebp = HasWebpConsumers();
 			bool hasWcs = HasWcsClientSessions();
@@ -2073,12 +2102,14 @@ namespace Browser
 					// _engineWebpPaced の唯一の更新点: 直接呼び出し元はどの経路でも更新漏れが構造的に起きない。
 					// hasWebp=false（toBlob 停止適用）は 0 へ戻し、次回の HTTP ポーリングで復旧が再発火できるようにする
 					Interlocked.Exchange(ref _engineWebpPaced, hasWebp ? 1 : 0);
+					return true;
 				}
 			}
 			catch (Exception ex)
 			{
 				Log(3, $"[RemoteController] エンジン稼働設定に失敗 ({reason}): {ex.Message}");
 			}
+			return false;
 		}
 
 		//====================================================================================

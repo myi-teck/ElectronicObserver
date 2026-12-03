@@ -513,12 +513,13 @@ namespace Browser
 					// rAF ループの稼働ゲート（C# 側から setCaptureInterval / setActive で制御）。
 					// rAF 自体は停止しない: Chromium では rAF を止めると復帰時に初回フレームの
 					// 発火待ち遅延が生じるため、発火は維持し本体処理だけを間引く。
-					//   active=false   … ループ本体を全面停止（コンシューマ不在時の省電力）
+					//   active=false   … ループ本体を全面停止（初期状態・コンシューマ不在時の省電力）
 					//   intervalMs = 0 … 毎ティック処理（無制限）
 					//   intervalMs > 0 … ハッシュ検出〜toBlob の最小間隔（ms）
 					//   intervalMs < 0 … WebP エンコード無効（offCanvas の複製のみ維持＝WCS 専用運用）
 					intervalMs: 0,
-					active: true,
+					active: false,
+					_offCanvasReady: false, // 初回 drawImage 前の空 offCanvas (300x150) を VideoFrame に渡さないためのガード
 	
 					// WebCodecs 状態管理
 					videoEncoder: null,
@@ -569,6 +570,7 @@ namespace Browser
 										offCanvas.height = canvas.height;
 									}
 									offCtx.drawImage(canvas, 0, 0);
+									this._offCanvasReady = true;
 
 									// 間隔スロットリング: offCanvas への複製は毎ティック実行し（WebGL バッファ保存機構と
 									// WCS の VideoFrame 元画像を新鮮に保つため）、ハッシュ取得〜toBlob の重処理だけを
@@ -908,7 +910,7 @@ namespace Browser
 								if (!this._frameTimestampCounter) this._frameTimestampCounter = 0;
 								this._frameTimestampCounter += Math.floor(1000000 / fps);
 								var frameTimestamp = this._frameTimestampCounter;
-								var sourceCanvas = this.offCanvas || canvas;
+								var sourceCanvas = (this.offCanvas && this._offCanvasReady) ? this.offCanvas : canvas;
 								frame = new VideoFrame(sourceCanvas, {
 									alpha: 'discard',
 									duration: 1000000 / this.encoderConfig.framerate,
