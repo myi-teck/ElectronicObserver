@@ -42,6 +42,26 @@ input, textarea {
     user-select: text !important;
 }
 
+html {
+    background-color: var(--bg-color);
+}
+
+/* iOS 26+ Safari / PWA の Liquid Glass 上部プログレッシブブラー抑止用センチネル。
+ * WebKit は top: 0 付近に高さ 10px 超の背景付き fixed 要素がないと自動ブラーを発生させるため、
+ * 空要素に background-clip: text を適用して描画ゼロのまま判定条件のみ満たす。 */
+#ios-top-blur-guard {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 11px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: var(--bg-color);
+    -webkit-background-clip: text;
+    background-clip: text;
+}
+
 /*
  * 全体ボディスタイル：
  * フォントにはメカニカルな等幅・ゴシック系を採用。
@@ -201,4 +221,4 @@ body {
 /* 
  * 4. トラックパッド本体のスタイル
  * 背景に磨りガラス効果(backdrop-filter)を適用し、ネオングリーンの極細ボーダーで囲む。
- */
+ */
