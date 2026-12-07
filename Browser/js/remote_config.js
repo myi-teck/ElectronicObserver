@@ -105,6 +105,14 @@ let targetZoom = parseFloat(localStorage.getItem('targetZoom')) || 3.0;
 let dragThreshold = parseInt(localStorage.getItem('dragThreshold'), 10) || 10;
 let tapTimeout = parseInt(localStorage.getItem('tapTimeout'), 10) || 300;
 let hudBarPosition = localStorage.getItem('hudBarPosition') || 'right';
+// [CLICK] ボタン自由配置（localStorage・破損値は正規化関数で既定収束させるためここでは素読み）
+let clickBtnCustom = localStorage.getItem('clickBtnCustom') === '1';
+let clickBtnRect = {
+    x1: parseInt(localStorage.getItem('clickBtnX1'), 10),
+    y1: parseInt(localStorage.getItem('clickBtnY1'), 10),
+    x2: parseInt(localStorage.getItem('clickBtnX2'), 10),
+    y2: parseInt(localStorage.getItem('clickBtnY2'), 10)
+};
 // touchend 直後のマウスイベントを合成とみなす時間窓（ms）。
 // 合成マウスイベントは touchend 直後（通常数 ms 以内）に発火するため 700ms には余裕がある。
 // ハイブリッドデバイスでの実マウス誤爆が許容できない場合は DevTools/localStorage で短縮可能。

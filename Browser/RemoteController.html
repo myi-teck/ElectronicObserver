@@ -57,6 +57,7 @@
                 <div class='master-item' data-target='drag-distance-group'>ドラッグ距離</div>
                 <div class='master-item' data-target='tap-timeout-group'>タップ時間</div>
                 <div class='master-item' data-target='hud-position-group'>HUDバー位置</div>
+                <div class='master-item' data-target='clickbtn-layout-group'>位置サイズ変更</div>
                 <div class='master-item' data-target='protocol-group'>PROTOCOL</div>
                 <div class='master-item' data-target='filter-group'>プライバシーフィルター</div>
                 <div class='master-item' data-target='nightvision-group'>暗視</div>
@@ -189,6 +190,42 @@
                             <button class='settings-btn' data-hud-pos='top'>上</button>
                             <button class='settings-btn' data-hud-pos='left'>左</button>
                             <button class='settings-btn' data-hud-pos='bottom'>下</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- [CLICK] ボタン位置サイズ設定（1〜100 メッシュ・左上/右下コーナー指定） -->
+                <div class='detail-panel' id='detail-clickbtn-layout-group'>
+                    <div class='setting-group'>
+                        <label>配置モード</label>
+                        <div class='btn-group' id='clickbtn-mode-group'>
+                            <button class='settings-btn active' data-clickbtn-mode='auto'>自動（従来レイアウト）</button>
+                            <button class='settings-btn' data-clickbtn-mode='custom'>自由配置</button>
+                        </div>
+                    </div>
+                    <div class='setting-group'>
+                        <label>左上 / 右下 座標（1〜100）</label>
+                        <div class='cb-stepper-row'><span class='cb-key-label'>左上X</span>
+                            <button class='settings-btn cb-step' data-cb-key='x1' data-delta='-1'>−</button>
+                            <span class='cb-val' id='cb-x1-val'>1</span>
+                            <button class='settings-btn cb-step' data-cb-key='x1' data-delta='1'>＋</button></div>
+                        <div class='cb-stepper-row'><span class='cb-key-label'>左上Y</span>
+                            <button class='settings-btn cb-step' data-cb-key='y1' data-delta='-1'>−</button>
+                            <span class='cb-val' id='cb-y1-val'>70</span>
+                            <button class='settings-btn cb-step' data-cb-key='y1' data-delta='1'>＋</button></div>
+                        <div class='cb-stepper-row'><span class='cb-key-label'>右下X</span>
+                            <button class='settings-btn cb-step' data-cb-key='x2' data-delta='-1'>−</button>
+                            <span class='cb-val' id='cb-x2-val'>100</span>
+                            <button class='settings-btn cb-step' data-cb-key='x2' data-delta='1'>＋</button></div>
+                        <div class='cb-stepper-row'><span class='cb-key-label'>右下Y</span>
+                            <button class='settings-btn cb-step' data-cb-key='y2' data-delta='-1'>−</button>
+                            <span class='cb-val' id='cb-y2-val'>100</span>
+                            <button class='settings-btn cb-step' data-cb-key='y2' data-delta='1'>＋</button></div>
+                    </div>
+                    <div class='setting-group'>
+                        <label>リセット</label>
+                        <div class='btn-group'>
+                            <button class='settings-btn' id='btn-clickbtn-reset'>既定に戻す</button>
                         </div>
                     </div>
                 </div>

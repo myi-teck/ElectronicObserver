@@ -475,6 +475,49 @@
     letter-spacing: 0.05em;
 }
 
+/*
+ * [CLICK] ボタン自由配置（SETUP「位置サイズ変更」）
+ * 1〜100 メッシュ値（--cb-* は JS が正規化済みで単位なし整数を保証）を
+ * 包含ブロック #trackpad-area padding box の % へ読み替える（p(v)=(v-1)/99）。
+ * 値域 [1,100] では矩形は構造的に面板内に収まる（上側クリップ規則は意図的に無い）。
+ * calc の除算右辺は単位なし数値のみ（CSS Values 構文）。var フォールバックは
+ * JS 実行前描画のちらつき抑制用で、正規化不変条件の代替ではない。
+ * 横画面 #click-btn 上書き（高さとフォントのみ）は特異度が低く自然に劣後。
+ */
+body.clickbtn-custom #click-btn {
+    position: absolute;
+    left: calc((var(--cb-x1, 1) - 1) / 99 * 100%);
+    top: calc((var(--cb-y1, 1) - 1) / 99 * 100%);
+    width: calc((var(--cb-x2, 100) - var(--cb-x1, 1)) / 99 * 100%);
+    height: calc((var(--cb-y2, 100) - var(--cb-y1, 1)) / 99 * 100%);
+    z-index: 102; /* #trackpad-area root 文脈で #trackpad 部分木（backdrop-filter コンテキスト。システムモニターバー・HUD・拡大鏡を含む）の全体より手前、#settings-panel(500) より奥。バー前面化の z 規則は、z が #trackpad 内コンテキストに閉じ込められ無効なため意図的に置かない（SETUP 覆い問題は §7 R3・§3.7） */
+}
+
+/* ステッパー行（.settings-btn 様式の −/＋ と数値） */
+.cb-stepper-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.cb-key-label {
+    width: 40px;
+    flex-shrink: 0;
+    font-size: 8px;
+    color: rgba(0, 255, 102, 0.6);
+    font-weight: bold;
+}
+.cb-stepper-row .cb-step {
+    width: 34px;
+    flex-shrink: 0;
+}
+.cb-val {
+    flex: 1;
+    text-align: center;
+    font-size: 10px;
+    font-weight: bold;
+    color: var(--accent-color);
+}
+
 /* 
  * トラックパッドのほぼ中央に巨大（170px）に絶対配置され、ドラッグ中のみHUDの上に被さるように出現します。
  */

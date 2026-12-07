@@ -540,6 +540,90 @@ function setHudBarPosition(mode) {
     setHudBarPosition(hudBarPosition);
 })();
 
+//============================================================================================
+// [CLICK] ボタン自由配置（位置サイズ変更）
+//============================================================================================
+const CLICK_BTN_DEFAULT = { x1: 1, y1: 70, x2: 100, y2: 100 };
+const CLICK_BTN_MIN_SPAN = 10;
+
+// 破損し得る入力（localStorage/連打）を不変条件 1≤lo<hi≤100・スパン≥MIN へ収束させる
+function normalizeClickBtnRect(x1, y1, x2, y2) {
+    const c = v => (Number.isFinite(v) ? Math.min(100, Math.max(1, Math.round(v))) : null);
+    let a = [c(x1), c(y1), c(x2), c(y2)];
+    if (a.some(v => v === null)) {
+        if (window.__eventLog) window.__eventLog.consoleLog('warn', 'clickBtnRect 不正値を既定へ収束', 'CLICKBTN_RECT_FALLBACK');
+        a = [CLICK_BTN_DEFAULT.x1, CLICK_BTN_DEFAULT.y1, CLICK_BTN_DEFAULT.x2, CLICK_BTN_DEFAULT.y2];
+    }
+    const fix = (lo, hi) => {
+        let l = Math.min(lo, hi), h = Math.max(lo, hi);
+        if (h - l < CLICK_BTN_MIN_SPAN) { h = Math.min(l + CLICK_BTN_MIN_SPAN, 100); l = h - CLICK_BTN_MIN_SPAN; }
+        return [l, h];
+    };
+    const [cx1, cx2] = fix(a[0], a[2]);
+    const [cy1, cy2] = fix(a[1], a[3]);
+    return { x1: cx1, y1: cy1, x2: cx2, y2: cy2 };
+}
+
+// 唯一の書き手: 正規化→CSS変数（単位なし整数）→bodyクラス→保存→ラベル同期
+function applyClickBtnLayout() {
+    clickBtnRect = normalizeClickBtnRect(clickBtnRect.x1, clickBtnRect.y1, clickBtnRect.x2, clickBtnRect.y2);
+    const rs = document.documentElement.style;
+    rs.setProperty('--cb-x1', String(clickBtnRect.x1));
+    rs.setProperty('--cb-y1', String(clickBtnRect.y1));
+    rs.setProperty('--cb-x2', String(clickBtnRect.x2));
+    rs.setProperty('--cb-y2', String(clickBtnRect.y2));
+    if (document.body) document.body.classList.toggle('clickbtn-custom', clickBtnCustom);
+    localStorage.setItem('clickBtnCustom', clickBtnCustom ? '1' : '0');
+    localStorage.setItem('clickBtnX1', String(clickBtnRect.x1));
+    localStorage.setItem('clickBtnY1', String(clickBtnRect.y1));
+    localStorage.setItem('clickBtnX2', String(clickBtnRect.x2));
+    localStorage.setItem('clickBtnY2', String(clickBtnRect.y2));
+    ['x1', 'y1', 'x2', 'y2'].forEach(k => {
+        const el = document.getElementById('cb-' + k + '-val');
+        if (el) el.textContent = String(clickBtnRect[k]);
+    });
+    const modeGroup = document.getElementById('clickbtn-mode-group');
+    if (modeGroup) {
+        modeGroup.querySelectorAll('.settings-btn').forEach(btn =>
+            btn.classList.toggle('active', (btn.getAttribute('data-clickbtn-mode') === 'custom') === clickBtnCustom));
+    }
+}
+
+(function initClickBtnLayout() {
+    const modeGroup = document.getElementById('clickbtn-mode-group');
+    if (modeGroup) {
+        modeGroup.querySelectorAll('.settings-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                clickBtnCustom = btn.getAttribute('data-clickbtn-mode') === 'custom';
+                applyClickBtnLayout();
+            });
+        });
+    }
+    document.querySelectorAll('.cb-step').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-cb-key');
+            const delta = parseInt(btn.getAttribute('data-delta'), 10);
+            if (!key || !Number.isFinite(delta) || !(key in clickBtnRect)) return;
+            clickBtnRect[key] += delta;
+            applyClickBtnLayout();
+        });
+    });
+    const resetBtn = document.getElementById('btn-clickbtn-reset');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            clickBtnCustom = false;
+            clickBtnRect = Object.assign({}, CLICK_BTN_DEFAULT);
+            applyClickBtnLayout();
+        });
+    }
+    // 初期適用は DOMContentLoaded で実行する。window.__eventLog は本ファイルより後の
+    // script（remote_eventlog.js）で定義されるため、bare 同期実行では warn ガードが
+    // 常に false（観測保証が構造的デッドコード）になる。既存の警告群
+    // （settings-master-list 等・DOMContentLoaded）と同型パターンの踏襲。
+    // 未適用の間はクラス未付与＝現行レイアウト描画のためちらつき実害はない。
+    document.addEventListener('DOMContentLoaded', applyClickBtnLayout);
+})();
+
 // スリープ復帰およびタブフォーカス復帰時の即時画面更新トリガー
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
