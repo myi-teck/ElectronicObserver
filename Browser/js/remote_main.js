@@ -564,7 +564,7 @@ function normalizeClickBtnRect(x1, y1, x2, y2) {
     return { x1: cx1, y1: cy1, x2: cx2, y2: cy2 };
 }
 
-// 唯一の書き手: 正規化→CSS変数（単位なし整数）→bodyクラス→保存→ラベル同期
+// 唯一の書き手（不変条件: レイアウト適用と永続化はこの関数のみが行う）
 function applyClickBtnLayout() {
     clickBtnRect = normalizeClickBtnRect(clickBtnRect.x1, clickBtnRect.y1, clickBtnRect.x2, clickBtnRect.y2);
     const rs = document.documentElement.style;
