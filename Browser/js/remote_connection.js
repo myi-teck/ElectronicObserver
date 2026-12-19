@@ -110,6 +110,10 @@ const ProtocolManager = {
     _currentBackoffMs: 1000,    // 現在のバックオフ間隔
     _jitterRangeMs: 500,        // 乱数ジャITTER範囲: ±0.5秒（同期防止のため）
 
+    // 再接続試行の保留中タイマー識別子: バックオフ待ち中にトグル/パネルで新セッションを
+    // 張り直すと保留中タイマーが発火して孤児 WS が残るため、保持して明示的にキャンセルする
+    _reconnectTimer: null,
+
     // [案E-3] Pong監視用タイマー
     _pongTimeoutId: null,
     _pongTimeoutMs: 30000,
@@ -190,6 +194,8 @@ const ProtocolManager = {
         // 更新済みの currentMode を読み取り reconnectWebSocket() をトリガーし、
         // 2 本目の WS と switch_mode の 2 回送信が発生する。
         this._intentionalClose = true;
+        // バックオフ待ち中の保留中タイマーをキャンセルしないと同刻に新 WS が二重生成される
+        if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
         this.closeWebSocket();
         this.httpPollingActive = false;
 
@@ -206,6 +212,7 @@ const ProtocolManager = {
         } else {
             // HTTPモード
             this.effectiveMode = 'http';
+            this.activeStreamMode = 'http';
             this.httpPollingActive = true;
             this.updateConnStatus('HTTP', true);
             // HTTP モードでは新 WS を生成しないため、意図的 close フラグをリセット
@@ -247,11 +254,12 @@ const ProtocolManager = {
             this._intentionalClose = false;
             this.wsReconnectAttempts = 0;
             this.effectiveMode = 'ws';
-            this.updateConnStatus('WS', true);
-            // WebP 退避中は再接続でバッジが 'WS' に上書きされるため、退避状態を再提示する（WCS 再試行まで維持）
-            if (this._wcsFallbackBadge) {
-                this.updateConnStatus('低遅延モード不可 — WebP に退避中', true);
-            }
+            // 新セッション既定=WebP（サーバー側 ClientMode 既定 0 と対）
+            this.activeStreamMode = 'webp';
+            this.updateConnStatus(this._wsConnText(), true);
+            // 同一ページ内の異常切断再接続では退避フラグが生き残るため退避状態を再提示する
+            // （ページ再読込後はフラグが runtime で消滅し、初回接続経路で再評価される）
+            if (this._wcsFallbackBadge || this._wcsForcedFallbackFromServer) this.ensureWcsRetryWatchdog();
 
             // [指数バックオフリセット] 接続成功時にバックオフをリセット
             this._currentBackoffMs = this._initBackoffMs;
@@ -354,6 +362,8 @@ const ProtocolManager = {
                 console.log('[ProtocolManager] WCS mode: sent switch_mode webcodecs');
                 if (window.__eventLog) window.__eventLog.consoleLog('log', '[ProtocolManager] WCS mode: sent switch_mode webcodecs', 'SWITCH_MODE');
                 // WCS 接続確立〜初 H.264 受信までの黒画面を「故障」ではなく「初期化中」として可視化
+                // 再接続経路では前回試行の時刻が残るため、決着待ち 10 秒判定の基準を今回の再接続に更新する
+                this._wcsRetryAttemptAt = Date.now();
                 this._wcsWaitingFirstFrame = true;
                 this.updateConnStatus('初期化中', true);
             }
@@ -416,6 +426,7 @@ const ProtocolManager = {
             this._hudInitTimeout = null;
         }
         this.updateConnStatus('DISCONNECTED', false);
+        this.activeStreamMode = null;
 
         // 意図的 close（モード切替等）時は再接続をトリガーしない。
         // 新 WS は startConnection() の attemptWebSocket() が生成するため
@@ -463,7 +474,12 @@ const ProtocolManager = {
             this._maxBackoffMs
         );
 
-        setTimeout(() => this.attemptWebSocket(), delay);
+        // 単一オーナー: 保留中タイマーを必ず取消してから再設定（多重保留防止）
+        if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = setTimeout(() => {
+            this._reconnectTimer = null;
+            this.attemptWebSocket();
+        }, delay);
     },
 
     fallbackToHttp() {
@@ -478,6 +494,9 @@ const ProtocolManager = {
 
         // 2. モード切替
         this.effectiveMode = 'http';
+        this.activeStreamMode = 'http';
+        // tick 内ガードでも無害だがタイマー寿命を一貫させる（HTTP 降格で WCS 試行は管轄外）
+        this.stopWcsRetryWatchdog();
         this.httpPollingActive = true;
         // HTTP モード切替後に意図的 close フラグをリセット（WS 再接続は発生しない）
         this._intentionalClose = false;
@@ -669,18 +688,21 @@ const ProtocolManager = {
                     // デコーダ異常等の自前フォールバック（VD 起点）はこの分岐を通らないため、復帰対象から自然に外れる
                     this._wcsForcedFallbackFromServer = true;
                     showTempToast('WebCodecs 利用不可 → WebSocket(WebP) に降格しました');
-                    this.setMode(this.MODES.WEBSOCKET);
+                    // バッジ + activeStreamMode='webp' + switch_mode webp + ウォッチドッグ起動は共通終端が担う
+                    this.enterWcsFallback('server_fallback');
                 }
             } else if (msg.type === 'capture_mode_ready') {
                 // サーバー側の WebCodecs 配信が復帰した通知。降格側と対称に、サーバー起因で降格したクライアントだけ戻す
                 if (window.__eventLog) window.__eventLog.consoleLog('log', 'サーバー側 WebCodecs 配信が復帰 (capture_mode_ready)', 'MODE_READY');
                 if (this._wcsForcedFallbackFromServer) {
                     this._wcsForcedFallbackFromServer = false;
-                    this.setMode(this.MODES.WEBCODECS);
-                    // デコーダの状態は WebP へ退避したままなので、手動で低遅延モードへ切り替えた時と同じ組み直しを行う
-                    // （退避バッジの解除もこの関数の既存解除点に委ねる。VD 起点のバッジはここに触れない）
-                    if (typeof switchToWcsMode === 'function') {
-                        switchToWcsMode();
+                    // 設定が WCS のときだけ即昇格する（手動トグルで WS/HTTP を選んだ後に
+                    // サーバー復帰通知で WCS へ引き戻さない。設定はユーザーの意図）
+                    if (this.currentMode === this.MODES.WEBCODECS &&
+                        this.effectiveMode === 'ws' && this.activeStreamMode !== 'wcs' &&
+                        !this._wcsWaitingFirstFrame) {
+                        this.tryUpgradeToWcsInPlace();
+                        this.ensureWcsRetryWatchdog();
                     }
                 }
             } else if (msg.type === 'display_state') {
@@ -1071,6 +1093,56 @@ const ProtocolManager = {
         this._frozenWatchdogTimer = setInterval(() => this._frozenWatchdogTick(), 2000);
     },
 
+    // 設定=WCS で実配が WebP（降格中）のあいだ、10 秒周期で WCS へのその場昇格を
+    // 試みる単一オーナー。間隔は switch_mode サーバー側レートリミット（5 秒）より長い。
+    // 中止点: clearWcsInitBadge（昇格成功）/ setMode（設定変更）/ fallbackToHttp（HTTP 降格）
+    _wcsRetryTimer: null,
+    _wcsRetryIntervalMs: 10000,
+    _wcsRetryAttemptAt: 0,
+
+    ensureWcsRetryWatchdog() {
+        if (this._wcsRetryTimer) return;
+        this._wcsRetryTimer = setInterval(() => this._wcsRetryTick(), this._wcsRetryIntervalMs);
+    },
+
+    stopWcsRetryWatchdog() {
+        if (this._wcsRetryTimer) { clearInterval(this._wcsRetryTimer); this._wcsRetryTimer = null; }
+    },
+
+    _wcsRetryTick() {
+        if (this.currentMode !== this.MODES.WEBCODECS) { this.stopWcsRetryWatchdog(); return; }
+        if (this.activeStreamMode === 'wcs') { this.stopWcsRetryWatchdog(); return; }
+        // WS が居ない間はこの関数の管轄外（再接続自体が onopen→switch_mode webcodecs の試行になる）
+        if (this.effectiveMode !== 'ws' || !this.wsConnection || this.wsConnection.readyState !== WebSocket.OPEN) return;
+        // 前回試行の決着待ち: 10 秒経っても初 H.264 到着も再降格も来ない（switch_mode が
+        // サーバーで拒否された等）場合は失敗扱いで退避表示に確定し、当該 tick はここで終了する。
+        // 同じ tick 内で tryUpgradeToWcsInPlace() を呼ぶと switchToWcsMode() が
+        // _wcsFallbackBadge を false に戻すため退避表示が潰れるため、再試行は次 tick（10 秒後）に行う
+        if (this._wcsWaitingFirstFrame) {
+            if (Date.now() - this._wcsRetryAttemptAt < this._wcsRetryIntervalMs) return;
+            this._wcsFallbackBadge = true;
+            this._wcsWaitingFirstFrame = false;    // 決着失敗を確定（解除しないと次 tick 以降も待ち分岐に滞留する）
+            this.activeStreamMode = 'webp';        // 決着待ち中の実配状態を降格側に固定
+            this.updateConnStatus(this._wsConnText(), true);   // 'WS (退避中)' を保持表示
+            return;
+        }
+        this.tryUpgradeToWcsInPlace();
+    },
+
+    // 接続維持のまま WCS へその場昇格: デコーダ系リセット（switchToWcsMode が
+    // 退避バッジも解除）→ 「初期化中」提示 → サーバーへ switch_mode。
+    // 失敗時（VD エラー上限＝非同期 / 同期 configure() 失敗 / capture_mode_fallback）は
+    // 共通終端 enterWcsFallback() が再走しバッジとウォッチドッグが再開する
+    // （降格→≤10s→再試行のループが要件の周期になる）
+    tryUpgradeToWcsInPlace() {
+        this._wcsRetryAttemptAt = Date.now();
+        if (typeof switchToWcsMode === 'function') switchToWcsMode();
+        this._wcsWaitingFirstFrame = true;
+        this.updateConnStatus('初期化中', true);
+        this.sendWsControl({ action: 'switch_mode', mode: 'webcodecs' });
+        if (window.__eventLog) window.__eventLog.consoleLog('log', '[ProtocolManager] WCS 復帰を再試行しました', 'WCS_RETRY');
+    },
+
     _frozenWatchdogTick() {
         const ws = this.wsConnection;
         if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -1113,7 +1185,7 @@ const ProtocolManager = {
         if (!this._frozenSuspected) return;
         this._frozenSuspected = false;
         this._idleHinted = false;
-        this.updateConnStatus('WS', true);
+        this.updateConnStatus(this._wsConnText(), true);
     },
 
     // display_state 制御メッセージの banner。reason ごとの対策文言を添えて常時表示する
@@ -1142,6 +1214,16 @@ const ProtocolManager = {
         if (el) el.style.display = 'none';
     },
 
+    // WS トランスポート接続中の通常表示文言。WCS 設定時は「実配」に応じて
+    // WCS / WS (退避中) を返し、純 WS 設定は従来通り WS
+    _wsConnText() {
+        if (this.currentMode === this.MODES.WEBCODECS) {
+            if (this.activeStreamMode === 'wcs') return 'WCS';
+            if (this._wcsFallbackBadge) return 'WS (退避中)';
+        }
+        return 'WS';
+    },
+
     updateConnStatus(text, isConnected) {
         const el = document.getElementById('conn-status');
         if (el) {
@@ -1164,12 +1246,30 @@ const ProtocolManager = {
         }
     },
 
-    // 「初期化中」バッジの解除: 初 H.264 関連フレーム（0x01/0x02）受信で通常表示へ戻す
+    // 「初期化中」バッジの解除: 初 H.264 関連フレーム（0x01/0x02）受信で通常表示へ戻す。
+    // デコーダ実初期化成功（_videoDecoderInitialized）に限定する: 同期/非同期の初期化失敗中は
+    // フレーム受信が続いても「WCS 確立済み」誤判定でバッジが固定されず、降格経路に合流する
     clearWcsInitBadge() {
-        if (this._wcsWaitingFirstFrame) {
+        if (this._wcsWaitingFirstFrame && this._videoDecoderInitialized) {
             this._wcsWaitingFirstFrame = false;
-            this.updateConnStatus('WS', true);
+            this.activeStreamMode = 'wcs';
+            this.stopWcsRetryWatchdog();
+            this.updateConnStatus(this._wsConnText(), true);
         }
+    },
+
+    // WCS→WebP 降格の単一終端。進行中の試行の決着状態（_wcsWaitingFirstFrame）を
+    // ここで必ず解放し、ウォッチドッグの「決着待ち」分岐に滞留させない。
+    // 設定（currentMode/localStorage）は一切変更しない: 降格は実行時状態のみ
+    enterWcsFallback(reasonTag) {
+        this._videoDecoderErrorCount = 0;            // 次試行を 1 エラー目で即再フォールバックさせない
+        this._wcsWaitingFirstFrame = false;          // 当該試行の終端確定
+        this._wcsFallbackBadge = true;
+        this.activeStreamMode = 'webp';
+        this.updateConnStatus(this._wsConnText(), true);   // → 'WS (退避中)'
+        this.sendWsControl({ action: 'switch_mode', mode: 'webp' });  // サーバーの当該セッション配信を WebP 確定（再接続なし）
+        this.ensureWcsRetryWatchdog();               // 設定は 'webcodecs' のまま復帰試行を開始
+        if (window.__eventLog) window.__eventLog.consoleLog('warn', '[ProtocolManager] WCS 降格が確定しました (' + reasonTag + ')', 'WCS_FALLBACK_ENTRY');
     },
 
     updateUIProtocolButtons() {
@@ -1186,6 +1286,13 @@ const ProtocolManager = {
 
     setMode(mode) {
         if (!this.MODES[mode.toUpperCase()]) return;
+        // 設定変更＝ユーザー意図による新セッション開始: 前セッション降格状態の stale フラグを
+        // 残さない（残すと WCS 再選択時の onopen 退避再提示が無関係な環境でウォッチドッグを
+        // 再起動し、周期ごとに無駄な VD リセット＋重複 switch_mode を走らせる）
+        this.stopWcsRetryWatchdog();
+        this._wcsFallbackBadge = false;
+        this._wcsForcedFallbackFromServer = false;
+        this._wcsWaitingFirstFrame = false;
         this.currentMode = mode;
         localStorage.setItem('protocolMode', mode);
         this.updateUIProtocolButtons();
@@ -1223,6 +1330,11 @@ const ProtocolManager = {
 
     // WebP 退避バッジ表示フラグ: フォールバック発動でセット、onopen で再提示、switchToWcsMode で解除
     _wcsFallbackBadge: false,
+
+    // 実配配信種別（ wcs | webp | http | null ）。設定 currentMode（意図）でも
+    // トランスポート effectiveMode でもなく「今どちらの映像が流れているか」。
+    // 降格/昇格の実行時状態のみを表し、localStorage には書かない
+    activeStreamMode: null,
 
     // サーバー起点の capture_mode_fallback で WEBCODECS から降格した事実のみ保持（復帰可否の判定材料は降格時の currentMode だけ）。
     // デコーダ異常等の自前（VD 起点）フォールバックでは set しないため、復帰対象から自動的に外れる
@@ -1428,16 +1540,8 @@ const ProtocolManager = {
                         if (window.__eventLog) window.__eventLog.consoleLog('error', '[ProtocolManager] VideoDecoder max errors exceeded, falling back to WebP', 'VD_FALLBACK_WEBP');
                         this._videoDecoder = null;
                         this._videoDecoderInitialized = false;
-                        // フォールバックは当該 WCS 試行の終端確定: ここでのゼロクリアは次試行（再接続/setMode）を
-                        // 1 エラー目で即再フォールバックさせないためのもの（リトライ中のリセットとは役割が異なる）
-                        this._videoDecoderErrorCount = 0;
-                        // 退避の可視化: setMode の再接続で onopen がバッジを 'WS' に上書きするため、
-                        // フラグ経由で退避状態を再提示する（解除は switchToWcsMode のみ）
-                        this._wcsFallbackBadge = true;
-                        this.updateConnStatus('低遅延モード不可 — WebP に退避中', true);
-                        if (typeof ProtocolManager.setMode === 'function') {
-                            ProtocolManager.setMode('websocket');
-                        }
+                        showTempToast('デコーダ異常 → WebP に退避しました');
+                        this.enterWcsFallback('vd_max_errors');
                     }
                 }
             });
@@ -1481,6 +1585,14 @@ const ProtocolManager = {
                     }
                 }
                 this._videoDecoder = null;
+            }
+
+            // 同期失敗時も初期化状態を必ず落とす: 旧 _videoDecoderInitialized=true が残ると
+            // 「WCS 確立済み」誤判定になり、降格→復帰のループに合流できない
+            this._videoDecoderInitialized = false;
+            // 同期失敗も VD 故障として上限超過なら降格確定（非同期側の上限超過分岐と対称）
+            if (this._videoDecoderErrorCount > this._videoDecoderMaxErrors) {
+                this.enterWcsFallback('vd_init_exception');
             }
 
             return false;

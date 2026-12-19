@@ -437,20 +437,39 @@ initSettingsButtons('sensitivity-group', targetSensitivity, value => {
         }
 
         btn.addEventListener('click', () => {
-            // プロトコル再選択はユーザー操作（auto-FPS 降格を解除し「再選択してもフリーズが粘着する」状態を防ぐ）
-            lastOperationTime = Date.now();
-            buttons.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            ProtocolManager.setMode(mode);
-            // In the case of WCS mode, call switchToWcsMode() to reset the VideoDecoder state
-            // switchToWcsMode() は VideoDecoder 状態リセットのみを行う（WS 送信は関数内にない）。
-            // setMode('webcodecs') → startConnection() → closeWebSocket() + attemptWebSocket() により
-            // 新 WS は CONNECTING 状態のため、switch_mode webcodecs の実際の送信は接続確立後の
-            // onopen ハンドラ (remote_connection.js) で行われる。
-            if (mode === 'webcodecs' && typeof switchToWcsMode === 'function') {
-                switchToWcsMode();
-            }
+            applyProtocolMode(mode);
         });
+    });
+})();
+
+// 設定方式の適用共通経路（パネルボタン / HUD バッジ トグル）。
+// setMode 側で localStorage 永続化・更新済みボタン反映・再接続と退避フラグクリアが行われる
+function applyProtocolMode(mode) {
+    // プロトコル再選択はユーザー操作（auto-FPS 降格を解除し「再選択してもフリーズが粘着する」状態を防ぐ）
+    lastOperationTime = Date.now();
+    ProtocolManager.setMode(mode);
+    // WCS 時は VideoDecoder 状態リセットも行う（WS 送信は接続確立後の onopen ハンドラが担う）
+    if (mode === 'webcodecs' && typeof switchToWcsMode === 'function') {
+        switchToWcsMode();
+    }
+}
+
+// HUD 接続バッジのタップ/クリックで設定方式を WCS→WS→HTTP 周回トグル。
+// タッチでは isHudControlBarEvent の早期 return により preventDefault されず
+// 合成マウスイベントが要素に届くため click 単一経路で両対応となる
+(function initHudConnToggle() {
+    const el = document.getElementById('hud-mini-conn');
+    if (!el) return;
+    const order = ['webcodecs', 'websocket', 'http'];          // WCS → WS → HTTP →（周回）
+    const labels = { webcodecs: 'WCS', websocket: 'WS', http: 'HTTP' };
+    el.addEventListener('click', (e) => {
+        // タップが #hud-control-bar の togglePanel へ伝播して設定パネルが開くのを防ぐ
+        e.stopPropagation();
+        const cur = order.indexOf(ProtocolManager.currentMode);
+        // AUTO 設定からの初回タップは WCS を最初の目的地にする
+        const next = cur === -1 ? order[0] : order[(cur + 1) % order.length];
+        showTempToast('接続方式設定: ' + labels[next], 2500);
+        applyProtocolMode(next);
     });
 })();
 

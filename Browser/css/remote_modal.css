@@ -1514,11 +1514,14 @@ body.panel-expanded #hud-control-bar,
     display: none !important;
 }
 
-/* 接続状況: 色分け */
+/* 接続状況: 色分け（タップ/クリックで設定方式トグルのためクリック可能にする） */
 #hud-mini-conn {
     color: #eab308;
     border-color: rgba(234, 179, 8, 0.35);
     text-shadow: 0 0 2px rgba(234, 179, 8, 0.5);
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 #hud-mini-conn.ok {
