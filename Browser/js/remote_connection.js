@@ -1068,7 +1068,6 @@ const ProtocolManager = {
 
             drawMagnifier();
 
-            status.textContent = 'SYNCHRONIZED';
             status.classList.add('ok');
 
             frameCount++;
@@ -1481,7 +1480,6 @@ const ProtocolManager = {
                             frameCount++;
                             updateFpsDisplay();
                             drawMagnifier();
-                            status.textContent = 'SYNCHRONIZED';
                             status.classList.add('ok');
                         }
                     } else {

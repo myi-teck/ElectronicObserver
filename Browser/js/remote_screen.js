@@ -265,7 +265,13 @@ async function updateScreenDiff() {
 
                 drawMagnifier();
 
-                status.textContent = 'SYNCHRONIZED';
+                // RE-SYNCING... は catch が直接書き込むため他経路で復元されず、成功時限定で両バッジを戻す（毎フレーム DOM 書き込み回避）
+                if (status.textContent === 'RE-SYNCING...' && typeof ProtocolManager !== 'undefined') {
+                    ProtocolManager.updateConnStatus(
+                        ProtocolManager.currentMode === ProtocolManager.MODES.HTTP ? 'HTTP' : 'HTTP (FB)',
+                        true);
+                }
+
                 status.classList.add('ok');
 
                 frameCount++;
