@@ -454,22 +454,25 @@ function applyProtocolMode(mode) {
     }
 }
 
-// HUD 接続バッジのタップ/クリックで設定方式を WCS→WS→HTTP 周回トグル。
-// タッチでは isHudControlBarEvent の早期 return により preventDefault されず
-// 合成マウスイベントが要素に届くため click 単一経路で両対応となる
+// 接続バッジのタップ/クリックで設定方式を WCS→WS→HTTP 周回トグル。
+// #hud-mini-conn（HUD 制御バー）は合成 click が要素に届き、
+// #conn-status（システムモニターバー）は remote_input.js の capture 除外で click が届く。
 (function initHudConnToggle() {
-    const el = document.getElementById('hud-mini-conn');
-    if (!el) return;
     const order = ['webcodecs', 'websocket', 'http'];          // WCS → WS → HTTP →（周回）
     const labels = { webcodecs: 'WCS', websocket: 'WS', http: 'HTTP' };
-    el.addEventListener('click', (e) => {
-        // タップが #hud-control-bar の togglePanel へ伝播して設定パネルが開くのを防ぐ
+    const onBadgeClick = (e) => {
+        // #hud-mini-conn 側: タップが #hud-control-bar の togglePanel へ伝播して設定パネルが開くのを防ぐ
+        //（#conn-status 側は祖先に click ハンドラが無く無害。同一ハンドラで共用してよい）
         e.stopPropagation();
         const cur = order.indexOf(ProtocolManager.currentMode);
         // AUTO 設定からの初回タップは WCS を最初の目的地にする
         const next = cur === -1 ? order[0] : order[(cur + 1) % order.length];
         showTempToast('接続方式設定: ' + labels[next], 2500);
         applyProtocolMode(next);
+    };
+    ['hud-mini-conn', 'conn-status'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', onBadgeClick);
     });
 })();
 

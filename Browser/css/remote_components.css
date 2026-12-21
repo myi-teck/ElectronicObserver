@@ -41,7 +41,7 @@
 }
 
 /* 接続状態用テキストカラー */
-#conn-status { color: #eab308; text-shadow: 0 0 2px rgba(234, 179, 8, 0.5); }
+#conn-status { color: #eab308; text-shadow: 0 0 2px rgba(234, 179, 8, 0.5); cursor: pointer; }
 #conn-status.ok { color: #86efac; text-shadow: 0 0 3px rgba(134, 239, 172, 0.5); }
 
 /*

@@ -269,6 +269,14 @@ function handleTrackpadPointerDown(e) {
         return;
     }
 
+    // 接続方式トグルバッジも BUTTON 要素と同様に通過させる（capture しない）。
+    // ここで setPointerCapture すると capture 中の pointerup は #trackpad を
+    // target し、click（capture 時は pointerup のターゲットを取る）もそこへ
+    // 向けられ、#conn-status の click ハンドラに届かない。
+    if (e.target && e.target.closest('#conn-status')) {
+        return;
+    }
+
     lastX = e.clientX;
     lastY = e.clientY;
     isTrackpadDragging = true;
